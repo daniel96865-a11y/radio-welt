@@ -7,6 +7,6 @@ import org.junit.Test;
 public class AppInfoTest {
     @Test public void userAgentFollowsVersionName() {
         assertEquals("RadioWelt/" + BuildConfig.VERSION_NAME + " (Android)", AppInfo.userAgent());
-        assertEquals("RadioWelt/4.8 (Android)", AppInfo.userAgent());
+        assertEquals("RadioWelt/4.9 (Android)", AppInfo.userAgent());
     }
 }

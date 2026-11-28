@@ -1,3 +1,11 @@
+## Radio Welt 4.9 (Beta, Fernseher)
+
+- Fernseher: ganz neues, aufgeräumtes Layout. Große Senderkacheln mit Logo und gut lesbarer Schrift, gleich groß, über die ganze Breite, klarer weißer Fokusrand. Echtes Schwarz mit kräftigen Farben.
+- Fernseher: Genre-Block, Weiterhören-Karte und Hilfezeile sind weg, dafür ist mehr Platz für Sender.
+- Fernseher: Die Suche ist jetzt mit der Fernbedienung erreichbar (Pfeil hoch aus der obersten Senderzeile).
+- Fernseher: Play/Pause ist groß im Mini-Player sichtbar und mit den Pfeiltasten erreichbar (Pfeil rechts am Zeilenende, Pfeil runter ganz unten). Ist nichts aktiv, startet Play den zuletzt gehörten Sender. Auch der große Player zeigt Play/Pause ohne Scrollen.
+- Enthält alle Änderungen der Beta 4.8.
+
 ## Radio Welt 4.8 (Beta)
 
 - Für Android 15 und 16 angepasst: Inhalte liegen nicht mehr unter Statusleiste, Navigationsleiste oder Tastatur

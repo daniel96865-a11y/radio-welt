@@ -105,70 +105,131 @@ public class TvNavigationTest {
         layout(activity);
     }
 
-    private static boolean inGenreRow(View focus) {
-        android.view.ViewParent parent = focus.getParent();
-        while (parent instanceof View) {
-            if (((View) parent).getId() == R.id.genre_row) return true;
-            parent = parent.getParent();
-        }
-        return false;
-    }
+    private static int cursor(MainActivity activity) throws Exception { return (Integer) field(activity, "tvCursor"); }
 
+    /** Vom Startfokus (Menü oder Suche) per Pfeiltasten ins Raster. */
     private static void enterList(TestActivity activity) {
         ListView list = activity.findViewById(R.id.list);
         for (int i = 0; i < 6 && !list.hasFocus(); i++) {
             View focus = activity.getCurrentFocus();
-            int keyCode = KeyEvent.KEYCODE_DPAD_RIGHT;
-            if (focus != null && (focus.getId() == R.id.continue_card || focus.getId() == R.id.continue_play
-                    || inGenreRow(focus))) {
-                keyCode = KeyEvent.KEYCODE_DPAD_DOWN;
-            }
-            key(activity, keyCode);
+            key(activity, focus != null && focus.getId() == R.id.search
+                    ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_RIGHT);
         }
     }
 
-    @Test public void continueCardHidesWhileTheMiniPlayerShowsTheStation() throws Exception {
+    @Test public void tvHasNoGenreBlockAndMiniPlayerOffersTheLastStation() throws Exception {
         Prefs.saveLast(RuntimeEnvironment.getApplication(), station("saved"));
         try (ActivityController<TestActivity> idle = Robolectric.buildActivity(TestActivity.class).setup().visible()) {
             TestActivity activity = idle.get(); settle(activity);
-            assertEquals(android.view.View.VISIBLE, activity.findViewById(R.id.continue_card).getVisibility());
-            assertEquals("Radio saved", ((android.widget.TextView) activity.findViewById(R.id.continue_title)).getText().toString());
+            // Platz gehört den Sendern: kein Genre-/Weiterhören-Block, keine Hilfezeile.
+            assertEquals(View.GONE, activity.findViewById(R.id.discover_header).getVisibility());
+            assertEquals(View.GONE, activity.findViewById(R.id.tv_help).getVisibility());
+            assertEquals("Radio saved", ((TextView) activity.findViewById(R.id.now_title)).getText().toString());
+            assertTrue(((TextView) activity.findViewById(R.id.now_meta)).getText().toString().contains("Zuletzt gehört"));
         }
         PlayerService.current = station("live");
         PlayerService.playing = true;
         PlayerService.trackTitle = "BoonT - Anytime";
         try (ActivityController<TestActivity> playing = Robolectric.buildActivity(TestActivity.class).setup().visible()) {
             TestActivity activity = playing.get(); settle(activity);
-            assertEquals(android.view.View.GONE, activity.findViewById(R.id.continue_card).getVisibility());
-            assertEquals("Radio live", ((android.widget.TextView) activity.findViewById(R.id.now_title)).getText().toString());
-            assertEquals("BoonT - Anytime", ((android.widget.TextView) activity.findViewById(R.id.now_meta)).getText().toString());
+            assertEquals("Radio live", ((TextView) activity.findViewById(R.id.now_title)).getText().toString());
+            assertEquals("BoonT - Anytime", ((TextView) activity.findViewById(R.id.now_meta)).getText().toString());
         }
     }
 
-    @Test public void listNavigationSkipsHeadingsAndReturnsToSameStation() throws Exception {
+    @Test public void gridNavigationSkipsHeadingsAndReturnsToSameStation() throws Exception {
         try (ActivityController<TestActivity> controller = Robolectric.buildActivity(TestActivity.class).setup().visible().windowFocusChanged(true)) {
             TestActivity activity = controller.get(); settle(activity);
             ListView list = activity.findViewById(R.id.list);
-            assertFalse(list.getAdapter().isEnabled(0));
-            assertFalse(list.getAdapter().isEnabled(2));
             enterList(activity);
             assertTrue(list.hasFocus());
-            assertEquals(1, list.getSelectedItemPosition());
+            assertEquals(1, cursor(activity));
             key(activity, KeyEvent.KEYCODE_DPAD_DOWN);
-            assertEquals(3, list.getSelectedItemPosition());
-            key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
-            // Mini-player cover is the intentional entry to the full player (OK opens it).
-            assertTrue(activity.findViewById(R.id.now_art).hasFocus());
+            assertEquals(3, cursor(activity));
+            // Zeilenende -> Play/Pause im Mini-Player (sichtbar, per D-Pad erreichbar).
             key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
             assertTrue(activity.findViewById(R.id.play).hasFocus());
+            key(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+            assertTrue(activity.findViewById(R.id.now_info).hasFocus());
+            key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
             key(activity, KeyEvent.KEYCODE_DPAD_UP);
             assertTrue(list.hasFocus());
-            assertEquals(3, list.getSelectedItemPosition());
+            assertEquals(3, cursor(activity));
             key(activity, KeyEvent.KEYCODE_DPAD_LEFT);
             assertTrue(activity.findViewById(R.id.tab_discover).hasFocus());
             enterList(activity);
-            assertEquals(3, list.getSelectedItemPosition());
-            assertEquals(1f, list.getSelectedView().getScaleX(), 0f);
+            assertEquals(3, cursor(activity));
+        }
+    }
+
+    @Test public void searchIsReachableWithTheRemote() throws Exception {
+        try (ActivityController<TestActivity> controller = Robolectric.buildActivity(TestActivity.class).setup().visible().windowFocusChanged(true)) {
+            TestActivity activity = controller.get(); settle(activity);
+            enterList(activity);
+            key(activity, KeyEvent.KEYCODE_DPAD_UP);          // Zeile 2 -> Zeile 1
+            assertEquals(1, cursor(activity));
+            key(activity, KeyEvent.KEYCODE_DPAD_UP);          // erste Zeile -> Suche
+            assertTrue(activity.findViewById(R.id.search).hasFocus());
+            key(activity, KeyEvent.KEYCODE_DPAD_DOWN);        // zurück ins Raster, gleiche Kachel
+            assertTrue(activity.findViewById(R.id.list).hasFocus());
+            assertEquals(1, cursor(activity));
+            key(activity, KeyEvent.KEYCODE_DPAD_UP);
+            key(activity, KeyEvent.KEYCODE_DPAD_LEFT);        // am Textanfang -> Menü
+            assertTrue(activity.findViewById(R.id.tab_discover).hasFocus());
+            key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            key(activity, KeyEvent.KEYCODE_DPAD_UP);
+            assertTrue(activity.findViewById(R.id.search).hasFocus());
+        }
+    }
+
+    @Test public void playPauseButtonIsVisibleFocusableAndToggles() throws Exception {
+        PlayerService.current = station("live");
+        PlayerService.playing = true;
+        try (ActivityController<TestActivity> controller = Robolectric.buildActivity(TestActivity.class).setup().visible().windowFocusChanged(true)) {
+            TestActivity activity = controller.get(); settle(activity);
+            View play = activity.findViewById(R.id.play);
+            assertEquals(View.VISIBLE, play.getVisibility());
+            assertTrue(play.isFocusable());
+            assertTrue(play.getWidth() >= 48);
+            assertEquals("Wiedergabe pausieren", play.getContentDescription().toString());
+            enterList(activity);
+            key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue(play.hasFocus());
+            shadowOf(RuntimeEnvironment.getApplication()).clearStartedServices();
+            key(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+            android.content.Intent started = shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();
+            assertNotNull(started);
+            assertEquals(PlayerService.ACTION_TOGGLE, started.getAction());
+            assertEquals(0, activity.plays);
+        }
+    }
+
+    @Test public void playOnTheMiniPlayerStartsTheLastStationWhenNothingRuns() throws Exception {
+        Prefs.saveLast(RuntimeEnvironment.getApplication(), station("saved"));
+        try (ActivityController<TestActivity> controller = Robolectric.buildActivity(TestActivity.class).setup().visible().windowFocusChanged(true)) {
+            TestActivity activity = controller.get(); settle(activity);
+            enterList(activity);
+            key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertTrue(activity.findViewById(R.id.play).hasFocus());
+            key(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+            assertEquals(1, activity.plays);
+            assertEquals("saved", activity.playedId);
+        }
+    }
+
+    @Test public void miniPlayerInfoOpensTheBigPlayerOnlyOnDeliberateOk() throws Exception {
+        PlayerService.current = station("live");
+        try (ActivityController<TestActivity> controller = Robolectric.buildActivity(TestActivity.class).setup().visible().windowFocusChanged(true)) {
+            TestActivity activity = controller.get(); settle(activity);
+            enterList(activity);
+            key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);   // Play
+            key(activity, KeyEvent.KEYCODE_DPAD_LEFT);    // Titelfeld
+            assertTrue(activity.findViewById(R.id.now_info).hasFocus());
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            key(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+            android.content.Intent next = shadowOf(activity).getNextStartedActivity();
+            assertNotNull(next);
+            assertEquals(PlayerActivity.class.getName(), next.getComponent().getClassName());
         }
     }
 
@@ -182,8 +243,7 @@ public class TvNavigationTest {
             key(activity, KeyEvent.KEYCODE_MENU);
             assertTrue(new Favorites(activity).has("one"));
             assertEquals(1, activity.plays);
-            ListView list = activity.findViewById(R.id.list);
-            assertEquals(1, list.getSelectedItemPosition());
+            assertEquals(1, cursor(activity));
         }
     }
 
@@ -191,8 +251,11 @@ public class TvNavigationTest {
         try (ActivityController<TestActivity> controller = Robolectric.buildActivity(TestActivity.class).setup().visible().windowFocusChanged(true)) {
             TestActivity activity = controller.get(); settle(activity);
             enterList(activity);
-            activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER));
-            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+            long now = android.os.SystemClock.uptimeMillis();
+            activity.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0));
+            // Gehaltene Taste: das System schickt wiederholte DOWN-Ereignisse.
+            activity.dispatchKeyEvent(new KeyEvent(now, now + 600, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1));
+            shadowOf(Looper.getMainLooper()).idle();
             activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER));
             shadowOf(Looper.getMainLooper()).idle();
             assertTrue(new Favorites(activity).has("one"));
@@ -229,7 +292,7 @@ public class TvNavigationTest {
             settle(activity);
             ListView list = activity.findViewById(R.id.list);
             assertTrue(list.hasFocus());
-            assertEquals(1, list.getSelectedItemPosition());
+            assertEquals(1, cursor(activity));
             key(activity, KeyEvent.KEYCODE_DPAD_CENTER);
             assertEquals("search", activity.playedId);
             assertEquals(1, activity.plays);
@@ -325,14 +388,14 @@ public class TvNavigationTest {
             settle(activity);
             assertEquals("genres", field(activity, "contentKey"));
             ListView list = activity.findViewById(R.id.list);
-            assertEquals("Pop", ((NamedCount) list.getAdapter().getItem(0)).name);
-            list.requestFocus();
-            list.setSelection(0);
+            assertEquals("Pop", ((NamedCount) ((java.util.List<?>) field(activity, "rows")).get(0)).name);
+            enterList(activity);
+            assertEquals(0, cursor(activity));
             key(activity, KeyEvent.KEYCODE_DPAD_CENTER);
             settle(activity);
             assertEquals("genre:pop", field(activity, "contentKey"));
-            assertEquals(1, list.getSelectedItemPosition());
-            assertTrue(list.getAdapter().getItem(1) instanceof Station);
+            assertEquals(1, cursor(activity));
+            assertTrue(((java.util.List<?>) field(activity, "rows")).get(1) instanceof Station);
         }
     }
 

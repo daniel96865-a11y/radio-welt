@@ -134,9 +134,15 @@ public class PlayerActivity extends ComponentActivity {
             findViewById(R.id.player_root).setPadding(dp(48), dp(20), dp(48), dp(32));
             findViewById(R.id.vol_hint).setVisibility(View.VISIBLE);
             findViewById(R.id.player_tv_help).setVisibility(View.VISIBLE);
+            // Kompakter: Titel und der große Play/Pause-Knopf sollen ohne Scrollen im Bild sein.
+            findViewById(R.id.player_root).setPadding(dp(48), dp(12), dp(48), dp(24));
             View artView = art;
-            artView.getLayoutParams().width = dp(280);
-            artView.getLayoutParams().height = dp(280);
+            artView.getLayoutParams().width = dp(190);
+            artView.getLayoutParams().height = dp(190);
+            ((ViewGroup.MarginLayoutParams) artView.getLayoutParams()).topMargin = dp(8);
+            title.setTextSize(28);
+            ((ViewGroup.MarginLayoutParams) title.getLayoutParams()).topMargin = dp(12);
+            ((ViewGroup.MarginLayoutParams) findViewById(R.id.player_transport).getLayoutParams()).topMargin = dp(16);
         }
 
         applyTheme();
@@ -539,9 +545,11 @@ public class PlayerActivity extends ComponentActivity {
 
     private void applyTheme() {
         theme = Theme.current(this);
-        findViewById(R.id.player_root).setBackgroundColor(theme.bg);
-        findViewById(R.id.player_scroll).setBackgroundColor(theme.bg);
-        SystemBars.style(getWindow(), theme.bg, theme.light);
+        // TV: echtes Schwarz bei dunklen Themes.
+        int bg = television && !theme.light ? Color.BLACK : theme.bg;
+        findViewById(R.id.player_root).setBackgroundColor(bg);
+        findViewById(R.id.player_scroll).setBackgroundColor(bg);
+        SystemBars.style(getWindow(), bg, theme.light);
         title.setTextColor(theme.fg);
         meta.setTextColor(theme.muted);
         status.setTextColor(theme.muted);

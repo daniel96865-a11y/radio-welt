@@ -4,7 +4,7 @@ package fm.welle.radio;
 final class AppInfo {
     private AppInfo() { }
 
-    /** Beispiel: "RadioWelt/4.8 (Android)". Folgt automatisch der versionName aus build.gradle. */
+    /** Beispiel: "RadioWelt/4.9 (Android)". Folgt automatisch der versionName aus build.gradle. */
     static String userAgent() {
         return "RadioWelt/" + BuildConfig.VERSION_NAME + " (Android)";
     }

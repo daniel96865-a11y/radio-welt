@@ -34,6 +34,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -122,6 +123,13 @@ public class MainActivity extends ComponentActivity {
     private final ArrayList<TextView> genreTiles = new ArrayList<>();
     private TextView[] tabViews;
     private Theme theme;
+    // TV-Raster: Fokus ist ein Index in rows (nicht die ListView-Auswahl).
+    private TvGrid grid;
+    private int tvCursor;
+    private int tvCol;
+    private int tvColumns = 4;
+    private boolean okLongDone;
+    private View nowInfo;
     private LinearLayout updateBar;
     private TextView updateGo;
     private TextView updateText;
@@ -162,6 +170,7 @@ public class MainActivity extends ComponentActivity {
         this.nowTitle = (TextView) findViewById(R.id.now_title);
         this.nowMeta = (TextView) findViewById(R.id.now_meta);
         this.nowArt = (ImageView) findViewById(R.id.now_art);
+        this.nowInfo = findViewById(R.id.now_info);
         this.play = (ImageButton) findViewById(R.id.play);
         this.settingsBtn = (ImageButton) findViewById(R.id.settings);
         this.search = (EditText) findViewById(R.id.search);
@@ -223,7 +232,7 @@ public class MainActivity extends ComponentActivity {
         });
         this.list.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!loading && position >= 0) lastListPosition = position;
+                if (!television && !loading && position >= 0) lastListPosition = position;
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
@@ -267,10 +276,21 @@ public class MainActivity extends ComponentActivity {
         this.nowTitle.setClickable(true);
         this.nowMeta.setClickable(true);
         // Mini-player cover/title are the intentional path into the full player (tap / TV OK).
-        this.nowArt.setFocusable(true);
-        this.nowArt.setFocusableInTouchMode(false);
-        this.nowTitle.setFocusable(true);
-        this.nowTitle.setFocusableInTouchMode(false);
+        if (this.television) {
+            // TV: ein einziges Feld (Cover + Titel) öffnet den großen Player, dazu der Play/Pause-Knopf.
+            this.nowArt.setFocusable(false);
+            this.nowTitle.setFocusable(false);
+            this.nowMeta.setFocusable(false);
+            this.nowInfo.setFocusable(true);
+            this.nowInfo.setFocusableInTouchMode(false);
+            this.nowInfo.setClickable(true);
+            this.nowInfo.setOnClickListener(openPlayer);
+        } else {
+            this.nowArt.setFocusable(true);
+            this.nowArt.setFocusableInTouchMode(false);
+            this.nowTitle.setFocusable(true);
+            this.nowTitle.setFocusableInTouchMode(false);
+        }
         this.settingsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public final void onClick(View view) {
@@ -299,10 +319,7 @@ public class MainActivity extends ComponentActivity {
         checkForUpdate(false);
         wireTvNavigation();
         if (this.television) {
-            findViewById(R.id.main_column).setPadding(dp(16), dp(8), dp(20), dp(4));
-            findViewById(R.id.tv_help).setVisibility(View.VISIBLE);
-            ((TextView) findViewById(R.id.brand)).setTextSize(26);
-            this.brandWelt.setTextSize(26);
+            setupTvLayout();
             activeTab().requestFocus();
         }
     }
@@ -324,7 +341,9 @@ public class MainActivity extends ComponentActivity {
 
     public void onPlayerClick(View view) {
         if (PlayerService.current == null) {
-            Toast.makeText(this, "Wähle zuerst einen Sender", Toast.LENGTH_SHORT).show();
+            Station last = this.television ? Prefs.last(this) : null;
+            if (last != null) playStation(last);
+            else Toast.makeText(this, "Wähle zuerst einen Sender", Toast.LENGTH_SHORT).show();
         } else {
             PlayerService.toggle(this);
         }
@@ -451,7 +470,7 @@ public class MainActivity extends ComponentActivity {
 
     private void playFocusedOrFirstStation() {
         if (this.loading) return;
-        int pos = this.list.getSelectedItemPosition();
+        int pos = selectedRowIndex();
         if (pos >= 0 && pos < this.rows.size() && this.rows.get(pos) instanceof Station) {
             playStation((Station) this.rows.get(pos));
             return;
@@ -477,7 +496,15 @@ public class MainActivity extends ComponentActivity {
         return -1;
     }
 
+    private int selectedRowIndex() {
+        return this.television ? this.tvCursor : this.list.getSelectedItemPosition();
+    }
+
     private void focusList() {
+        if (this.television) {
+            focusGrid();
+            return;
+        }
         int position = enabledPosition(Math.min(this.lastListPosition, this.rows.size() - 1), 1);
         if (position < 0) position = enabledPosition(this.rows.size() - 1, -1);
         if (position < 0) {
@@ -489,6 +516,10 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void selectListPosition(int position) {
+        if (this.television) {
+            setCursor(position, true);
+            return;
+        }
         this.lastListPosition = position;
         this.list.setSelection(position);
     }
@@ -506,23 +537,25 @@ public class MainActivity extends ComponentActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         for (TextView tab : this.tabViews) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-            lp.bottomMargin = dp(2);
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+            lp.bottomMargin = dp(4);
             lp.setMarginEnd(0);
             tab.setLayoutParams(lp);
             tab.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            tab.setPadding(dp(8), 0, dp(8), 0);
+            tab.setPadding(dp(10), 0, dp(8), 0);
+            tab.setTextSize(19);
         }
         ((ViewGroup) this.settingsBtn.getParent()).removeView(this.settingsBtn);
         LinearLayout settingsRow = new LinearLayout(this);
         settingsRow.setOrientation(LinearLayout.HORIZONTAL);
         settingsRow.setGravity(Gravity.CENTER_VERTICAL);
-        settingsRow.setPadding(dp(12), dp(8), dp(12), dp(8));
-        this.settingsBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        settingsRow.setPadding(dp(8), dp(8), dp(8), dp(8));
+        this.settingsBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         settingsRow.addView(this.settingsBtn);
         TextView label = new TextView(this);
         label.setText("Einstellungen");
-        label.setTextSize(15);
+        label.setTextSize(14);
+        label.setSingleLine(true);
         label.setPadding(dp(6), 0, 0, 0);
         label.setFocusable(false);
         this.settingsLabel = label;
@@ -675,8 +708,12 @@ public class MainActivity extends ComponentActivity {
     private void updateDiscoverHeader() {
         if (this.discoverHeader == null) return;
         boolean home = "discover".equals(this.tab) && this.detailCode.isEmpty() && this.searchQuery.isEmpty();
-        if (this.television) this.discoverHeader.setVisibility(home ? View.VISIBLE : View.GONE);
-        else showHeaderInList(home);
+        if (this.television) {
+            // TV: kein Genre-/Weiterhören-Block, der Platz gehört den Sendern.
+            this.discoverHeader.setVisibility(View.GONE);
+            return;
+        }
+        showHeaderInList(home);
         if (this.searchChipsScroll != null) {
             this.searchChipsScroll.setVisibility(!this.television && !this.searchQuery.isEmpty() ? View.VISIBLE : View.GONE);
             paintSearchChips();
@@ -727,21 +764,29 @@ public class MainActivity extends ComponentActivity {
 
     private void wireTvNavigation() {
         if (!this.television) return;
-        this.search.setNextFocusRightId(R.id.search);
-        this.search.setNextFocusLeftId(R.id.search);
-        this.search.setNextFocusUpId(R.id.search);
+        // Suche: Pfeil runter ins Raster, links am Textanfang zum Menü, sonst bewegt sich der Cursor im Text.
         this.search.setOnKeyListener((v, key, event) -> {
+            if (!dpad(key)) return false;
+            int caret = this.search.getSelectionStart();
+            int length = this.search.getText().length();
             if (key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) focusGridOrPlayer();
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT && caret <= 0) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN) activeTab().requestFocus();
                 return true;
             }
+            if (key == KeyEvent.KEYCODE_DPAD_RIGHT && caret >= length) return true;
             return false;
         });
         this.settingsBtn.setOnKeyListener((v, key, event) -> {
             if (!dpad(key)) return false;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 if (key == KeyEvent.KEYCODE_DPAD_UP) this.tabViews[this.tabViews.length - 1].requestFocus();
-                else if (key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_DOWN) focusPrimaryContent();
+                else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) focusPrimaryContent();
+                else if (key == KeyEvent.KEYCODE_DPAD_DOWN) this.play.requestFocus();
             }
             return true;
         });
@@ -762,112 +807,243 @@ public class MainActivity extends ComponentActivity {
                 return true;
             });
         }
-        this.continueCard.setOnKeyListener((v, key, event) -> {
-            if (!dpad(key)) return false;
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_UP) activeTab().requestFocus();
-                else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) this.continuePlay.requestFocus();
-                else focusGenresOrList();
-            }
-            return true;
-        });
-        this.continuePlay.setOnKeyListener((v, key, event) -> {
-            if (!dpad(key)) return false;
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_LEFT) this.continueCard.requestFocus();
-                else if (key == KeyEvent.KEYCODE_DPAD_UP) activeTab().requestFocus();
-                else if (key == KeyEvent.KEYCODE_DPAD_DOWN) focusGenresOrList();
-            }
-            return true;
-        });
-        for (int i = 0; i < this.genreTiles.size(); i++) {
-            final int index = i;
-            this.genreTiles.get(i).setOnKeyListener((v, key, event) -> {
-                if (!dpad(key)) return false;
-                if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                    if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        if (index == 0) activeTab().requestFocus();
-                        else this.genreTiles.get(index - 1).requestFocus();
-                    } else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        if (index + 1 < this.genreTiles.size()) this.genreTiles.get(index + 1).requestFocus();
-                    } else if (key == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (this.continueCard.getVisibility() == View.VISIBLE) this.continueCard.requestFocus();
-                        else activeTab().requestFocus();
-                    } else focusList();
-                }
-                return true;
-            });
-        }
+        this.list.setOnFocusChangeListener((v, hasFocus) -> paintSelection());
         this.list.setOnKeyListener((v, key, event) -> {
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                    || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                return onGridOk(event);
+            }
             if (!dpad(key)) return false;
-            if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
-            int position = this.list.getSelectedItemPosition();
-            if (key == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                this.nowArt.requestFocus();
-            } else if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
-                activeTab().requestFocus();
-            } else if (key == KeyEvent.KEYCODE_DPAD_DOWN) {
-                int next = enabledPosition(position + 1, 1);
-                if (next >= 0) selectListPosition(next);
-                else this.nowArt.requestFocus();
-            } else {
-                int previous = enabledPosition(position - 1, -1);
-                if (previous >= 0) selectListPosition(previous);
-                else if (headerShown()
-                        && (this.continueCard.getVisibility() == View.VISIBLE || !this.genreTiles.isEmpty())) {
-                    if (this.continueCard.getVisibility() == View.VISIBLE) this.continueCard.requestFocus();
-                    else this.genreTiles.get(0).requestFocus();
-                } else activeTab().requestFocus();
-            }
+            if (event.getAction() == KeyEvent.ACTION_DOWN) moveCursor(key);
             return true;
         });
-        this.nowArt.setNextFocusRightId(R.id.play);
-        this.nowArt.setNextFocusLeftId(R.id.list);
-        this.nowArt.setNextFocusUpId(R.id.list);
-        this.nowArt.setNextFocusDownId(R.id.now_art);
-        this.nowArt.setOnKeyListener((v, key, event) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_UP && key != KeyEvent.KEYCODE_DPAD_LEFT
-                    && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+        this.nowInfo.setOnKeyListener((v, key, event) -> {
+            if (!dpad(key)) return false;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_RIGHT) this.play.requestFocus();
-                else if (enabledPosition(0, 1) >= 0) focusList();
-                else activeTab().requestFocus();
+                if (key == KeyEvent.KEYCODE_DPAD_LEFT) activeTab().requestFocus();
+                else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) this.play.requestFocus();
+                else if (key == KeyEvent.KEYCODE_DPAD_UP) focusGridOrSearch();
             }
             return true;
         });
-        this.nowTitle.setNextFocusRightId(R.id.play);
-        this.nowTitle.setNextFocusLeftId(R.id.now_art);
-        this.nowTitle.setOnKeyListener((v, key, event) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_UP && key != KeyEvent.KEYCODE_DPAD_LEFT
-                    && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_RIGHT) this.play.requestFocus();
-                else if (key == KeyEvent.KEYCODE_DPAD_LEFT) this.nowArt.requestFocus();
-                else if (enabledPosition(0, 1) >= 0) focusList();
-                else activeTab().requestFocus();
-            }
-            return true;
-        });
-        this.play.setNextFocusDownId(R.id.play);
-        this.play.setNextFocusRightId(R.id.play);
-        this.play.setNextFocusLeftId(R.id.now_art);
         this.play.setOnKeyListener((v, key, event) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_UP && key != KeyEvent.KEYCODE_DPAD_LEFT) return false;
+            if (!dpad(key)) return false;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_LEFT) this.nowArt.requestFocus();
-                else if (enabledPosition(0, 1) >= 0) focusList();
-                else activeTab().requestFocus();
+                if (key == KeyEvent.KEYCODE_DPAD_LEFT) this.nowInfo.requestFocus();
+                else if (key == KeyEvent.KEYCODE_DPAD_UP) focusGridOrSearch();
             }
             return true;
         });
         this.updateBar.setFocusable(false);
         this.updateGo.setOnKeyListener((v, key, event) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_UP && key != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+            if (!dpad(key)) return false;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_UP) activeTab().requestFocus(); else focusList();
+                if (key == KeyEvent.KEYCODE_DPAD_UP) this.search.requestFocus();
+                else if (key == KeyEvent.KEYCODE_DPAD_DOWN) focusList();
+                else if (key == KeyEvent.KEYCODE_DPAD_LEFT) activeTab().requestFocus();
             }
             return true;
         });
+    }
+
+    // ---- TV-Raster -------------------------------------------------------------------------
+
+    private void setupTvLayout() {
+        int railWidth = dp(176);
+        int sidePad = dp(24);
+        findViewById(R.id.tv_rail).getLayoutParams().width = railWidth;
+        findViewById(R.id.main_column).setPadding(sidePad, dp(12), dp(32), dp(8));
+        findViewById(R.id.tv_help).setVisibility(View.GONE);
+        findViewById(R.id.brand_box).setVisibility(View.GONE);
+        this.discoverHeader.setVisibility(View.GONE);
+        // Suchfeld: groß, steht immer oben und ist mit Pfeil hoch erreichbar.
+        View topBar = findViewById(R.id.top_bar);
+        topBar.setPadding(0, 0, 0, dp(10));
+        LinearLayout.LayoutParams searchLp = (LinearLayout.LayoutParams) this.search.getLayoutParams();
+        searchLp.height = dp(52);
+        searchLp.setMarginStart(0);
+        this.search.setLayoutParams(searchLp);
+        this.search.setTextSize(19);
+        this.search.setPadding(dp(24), 0, dp(24), 0);
+        this.search.setHint("Suche: Sender, Genre oder Land");
+        // Liste: Kacheln füllen die Breite, keine Scrollleiste, Platz für Fokusrand.
+        int gap = dp(TILE_GAP + 4);
+        this.list.setPadding(0, 0, 0, dp(8));
+        this.list.setClipToPadding(false);
+        this.list.setVerticalScrollBarEnabled(false);
+        this.list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        this.list.setItemsCanFocus(false);
+        int available = getResources().getDisplayMetrics().widthPixels - railWidth - sidePad - dp(32);
+        this.tvColumns = TvGrid.columnsFor(available, dp(168), gap);
+        // Mini-Player: breit, deutlich lesbar, Play/Pause groß.
+        View player = findViewById(R.id.player);
+        LinearLayout.LayoutParams playerLp = (LinearLayout.LayoutParams) player.getLayoutParams();
+        playerLp.height = dp(78);
+        playerLp.setMargins(0, dp(8), 0, 0);
+        player.setLayoutParams(playerLp);
+        player.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout.LayoutParams artLp = (LinearLayout.LayoutParams) this.nowArt.getLayoutParams();
+        artLp.width = dp(56);
+        artLp.height = dp(56);
+        artLp.setMarginEnd(dp(16));
+        this.nowArt.setLayoutParams(artLp);
+        this.nowTitle.setTextSize(22);
+        this.nowTitle.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        this.nowMeta.setTextSize(16);
+        LinearLayout.LayoutParams playLp = (LinearLayout.LayoutParams) this.play.getLayoutParams();
+        playLp.width = dp(64);
+        playLp.height = dp(64);
+        this.play.setLayoutParams(playLp);
+        this.play.setPadding(dp(16), dp(16), dp(16), dp(16));
+        ViewGroup.MarginLayoutParams infoLp = (ViewGroup.MarginLayoutParams) this.nowInfo.getLayoutParams();
+        this.nowInfo.setLayoutParams(infoLp);
+        this.nowInfo.setPadding(dp(8), dp(6), dp(8), dp(6));
+        // Update-Leiste: größere Schrift.
+        this.updateText.setTextSize(18);
+        this.updateGo.setTextSize(18);
+        ((ViewGroup.MarginLayoutParams) this.updateBar.getLayoutParams()).setMargins(0, 0, 0, dp(12));
+    }
+
+    private void rowsChanged() {
+        if (this.television) {
+            this.grid = new TvGrid(this.rows, this.tvColumns);
+            int item = this.grid.nearestSelectable(this.tvCursor, this.rows);
+            if (item >= 0) {
+                this.tvCursor = item;
+                this.tvCol = this.grid.columnOf(item);
+                this.lastListPosition = item;
+            }
+        }
+        if (this.adapter != null) this.adapter.notifyDataSetChanged();
+    }
+
+    private void focusGrid() {
+        int item = this.grid == null ? -1 : this.grid.nearestSelectable(this.tvCursor, this.rows);
+        if (item < 0) {
+            this.play.requestFocus();
+            return;
+        }
+        this.list.requestFocus();
+        setCursor(item, true);
+    }
+
+    private void focusGridOrPlayer() {
+        if (this.grid != null && this.grid.nearestSelectable(this.tvCursor, this.rows) >= 0) focusGrid();
+        else this.play.requestFocus();
+    }
+
+    /** Von unten (Mini-Player) zurück: Raster, sonst das Suchfeld. */
+    private void focusGridOrSearch() {
+        if (this.grid != null && this.grid.nearestSelectable(this.tvCursor, this.rows) >= 0) focusGrid();
+        else this.search.requestFocus();
+    }
+
+    /** Erste Zeile des Rasters, Pfeil hoch: Update-Hinweis (falls sichtbar), sonst die Suche. */
+    private void focusAboveGrid() {
+        if (this.updateBar.getVisibility() == View.VISIBLE) this.updateGo.requestFocus();
+        else this.search.requestFocus();
+    }
+
+    private void moveCursor(int key) {
+        if (this.grid == null) return;
+        int target;
+        switch (key) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                target = this.grid.left(this.tvCursor);
+                if (target == TvGrid.EXIT) { activeTab().requestFocus(); return; }
+                setCursor(target, true);
+                return;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                target = this.grid.right(this.tvCursor);
+                if (target == TvGrid.EXIT) { this.play.requestFocus(); return; }
+                setCursor(target, true);
+                return;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                target = this.grid.up(this.tvCursor, this.tvCol);
+                if (target == TvGrid.EXIT) { focusAboveGrid(); return; }
+                setCursor(target, false);
+                return;
+            default:
+                target = this.grid.down(this.tvCursor, this.tvCol);
+                if (target == TvGrid.EXIT) { this.play.requestFocus(); return; }
+                setCursor(target, false);
+        }
+    }
+
+    private void setCursor(int item, boolean resetColumn) {
+        if (this.grid == null || item < 0 || item >= this.rows.size()) return;
+        this.tvCursor = item;
+        if (resetColumn) this.tvCol = this.grid.columnOf(item);
+        this.lastListPosition = item;
+        scrollToCursor();
+        paintSelection();
+    }
+
+    private static final int TILE_H = 154;
+    private static final int TILE_GAP = 12;
+
+    private int tileRowHeight() {
+        return dp(TILE_H + TILE_GAP);
+    }
+
+    /** Hält die Zeile des Cursors (beim ersten Kachelrang eines Abschnitts samt Überschrift) sichtbar. */
+    private void scrollToCursor() {
+        if (this.grid == null) return;
+        int row = this.grid.displayRowOf(this.tvCursor);
+        if (row < 0) return;
+        int top = row;
+        if (row > 0 && this.grid.row(row - 1).isHeader()) top = row - 1;
+        int first = this.list.getFirstVisiblePosition();
+        int last = this.list.getLastVisiblePosition();
+        View firstView = this.list.getChildAt(0);
+        View lastView = this.list.getChildAt(this.list.getChildCount() - 1);
+        int bottomLimit = this.list.getHeight() - this.list.getPaddingBottom();
+        if (firstView == null || lastView == null || this.list.getHeight() <= 0) {
+            this.list.setSelectionFromTop(top, 0);
+        } else if (top < first || (top == first && firstView.getTop() < 0)) {
+            this.list.setSelectionFromTop(top, 0);
+        } else if (row > last || (row == last && lastView.getBottom() > bottomLimit)) {
+            this.list.setSelectionFromTop(row, Math.max(0, bottomLimit - tileRowHeight()));
+        }
+    }
+
+    private void paintSelection() {
+        boolean focused = this.list.hasFocus();
+        for (int i = 0; i < this.list.getChildCount(); i++) {
+            View child = this.list.getChildAt(i);
+            if (!(child instanceof TileRow)) continue;
+            TileRow row = (TileRow) child;
+            for (int k = 0; k < row.getChildCount(); k++) {
+                View tile = row.getChildAt(k);
+                Object tag = tile.getTag();
+                tile.setSelected(focused && tag instanceof Integer && (Integer) tag == this.tvCursor);
+            }
+        }
+    }
+
+    /** OK: Sender starten (beim Loslassen), OK gehalten: Favorit umschalten. */
+    private boolean onGridOk(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() == 0) this.okLongDone = false;
+            else if (!this.okLongDone) {
+                this.okLongDone = true;
+                toggleFavoriteOnFocusedRow();
+            }
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            if (!this.okLongDone && !event.isCanceled() && !this.loading) activateRow(this.tvCursor);
+            this.okLongDone = false;
+        }
+        return true;
+    }
+
+    /** Eine Zeile Kacheln. Auswahl/Druck gehören den einzelnen Kacheln, nicht der ganzen Zeile. */
+    static final class TileRow extends LinearLayout {
+        TileRow(Context context) { super(context); }
+        @Override public void dispatchSetSelected(boolean selected) { }
+        @Override public void dispatchSetPressed(boolean pressed) { }
+        @Override public void setPressed(boolean pressed) { }
     }
 
     private void attachFocusScale(View view, float ignoredScale) {
@@ -880,7 +1056,7 @@ public class MainActivity extends ComponentActivity {
     }
 
     private boolean toggleFavoriteOnFocusedRow() {
-        int position = this.list.getSelectedItemPosition();
+        int position = selectedRowIndex();
         if (!this.loading && position >= 0 && position < this.rows.size()
                 && this.rows.get(position) instanceof Station) {
             toggleFavorite((Station) this.rows.get(position));
@@ -971,7 +1147,8 @@ public class MainActivity extends ComponentActivity {
         this.lastListPosition = saved == null ? 0 : saved.selected;
         this.loading = true;
         this.rows.clear();
-        this.adapter.notifyDataSetChanged();
+        this.tvCursor = this.lastListPosition;
+        rowsChanged();
         setBusy(true);
         return ++this.contentRequest;
     }
@@ -1206,7 +1383,7 @@ public class MainActivity extends ComponentActivity {
     private void done(String str) {
         setBusy(false);
         this.loading = false;
-        this.adapter.notifyDataSetChanged();
+        rowsChanged();
         ContentPosition saved = this.positions.get(this.contentKey);
         if (saved != null) this.list.onRestoreInstanceState(saved.state);
         boolean z = true;
@@ -1221,7 +1398,7 @@ public class MainActivity extends ComponentActivity {
         this.loading = false;
         setBusy(false);
         this.rows.clear();
-        this.adapter.notifyDataSetChanged();
+        rowsChanged();
         this.empty.setText("Verzeichnis nicht erreichbar. Prüfe deine Verbindung.");
         this.empty.setVisibility(View.VISIBLE);
         if (this.television && this.list.hasFocus()) activeTab().requestFocus();
@@ -1247,9 +1424,8 @@ public class MainActivity extends ComponentActivity {
         this.empty.setTextColor(this.theme.muted);
         ((TextView) findViewById(R.id.tv_help)).setTextColor(this.theme.muted);
         if (this.television) {
-            this.list.setDrawSelectorOnTop(true);
-            this.list.setSelector(focusableRound(Color.TRANSPARENT, Color.TRANSPARENT,
-                    this.theme.accent, dp(12), 3));
+            // Der Fokusrand wird von den Kacheln selbst gemalt, nicht vom ListView-Selector.
+            this.list.setSelector(new ColorDrawable(Color.TRANSPARENT));
         }
         GradientDrawable playerBg = new GradientDrawable();
         playerBg.setColor(this.theme.surface);
@@ -1258,10 +1434,8 @@ public class MainActivity extends ComponentActivity {
         this.nowTitle.setTextColor(this.theme.fg);
         this.nowMeta.setTextColor(this.theme.muted);
         if (this.television) {
-            this.nowArt.setBackground(focusableRound(Color.TRANSPARENT, Color.TRANSPARENT,
-                    this.theme.accent, dp(10), 3));
-            this.nowTitle.setBackground(focusableRound(Color.TRANSPARENT, Color.TRANSPARENT,
-                    this.theme.accent, dp(8), 2));
+            this.nowInfo.setBackground(focusableRound(Color.TRANSPARENT, tvCardFocus(),
+                    this.theme.fg, dp(14), 4));
         }
         this.play.setBackground(focusableOval(this.theme.accent, this.theme.fg, this.theme.accent));
         this.play.setColorFilter(this.theme.onAccent);
@@ -1294,6 +1468,219 @@ public class MainActivity extends ComponentActivity {
                     Color.argb(90, 255, 255, 255), Color.WHITE, this.density * 8.0f, 3));
         }
         roundClip(this.nowArt);
+        if (this.television) applyTvTheme();
+    }
+
+    // ---- TV-Farben: echtes Schwarz, getönte Karten, kräftiger Fokus ---------------------------
+
+    private int mutedColor() {
+        if (this.television && this.theme != null) return tvMeta();
+        return this.theme != null ? this.theme.muted : getColor(R.color.muted);
+    }
+
+    private Theme tvTheme() {
+        return this.theme != null ? this.theme : Theme.current(this);
+    }
+
+    private int tvBg() {
+        Theme t = tvTheme();
+        return t.light ? t.bg : Color.BLACK;
+    }
+
+    private int tvRail() {
+        Theme t = tvTheme();
+        return t.light ? t.surface : blend(Color.BLACK, t.accent, 0.10f);
+    }
+
+    private int tvCard() {
+        Theme t = tvTheme();
+        return t.light ? t.surface : blend(Color.BLACK, t.accent, 0.16f);
+    }
+
+    private int tvCardFocus() {
+        Theme t = tvTheme();
+        return t.light ? blend(t.surface, t.accent, 0.35f) : blend(Color.BLACK, t.accent, 0.40f);
+    }
+
+    private int tvMeta() {
+        Theme t = tvTheme();
+        return t.light ? t.muted : blend(t.fg, t.accent, 0.30f);
+    }
+
+    private void applyTvTheme() {
+        Theme t = tvTheme();
+        findViewById(R.id.root).setBackgroundColor(tvBg());
+        SystemBars.style(getWindow(), tvBg(), t.light);
+        findViewById(R.id.tv_rail).setBackgroundColor(tvRail());
+        this.search.setBackground(focusableRound(tvCard(), tvCardFocus(), t.fg, dp(28), 4));
+        this.search.setHintTextColor(tvMeta());
+        GradientDrawable playerBg = new GradientDrawable();
+        playerBg.setColor(tvCard());
+        playerBg.setCornerRadius(dp(22));
+        findViewById(R.id.player).setBackground(playerBg);
+        this.nowMeta.setTextColor(tvMeta());
+        this.empty.setTextColor(tvMeta());
+        this.empty.setTextSize(22);
+        this.play.setBackground(focusableOval(t.accent, t.fg, t.accent));
+        if (this.settingsLabel != null) this.settingsLabel.setTextColor(t.fg);
+        this.settingsBtn.setBackground(focusableOval(Color.TRANSPARENT, t.fg, tvCardFocus()));
+        for (int i = 0; i < this.tabViews.length; i++) paintTab(this.tabViews[i], TABS[i].equals(this.tab));
+    }
+
+    private Drawable tvTileDrawable() {
+        Theme t = tvTheme();
+        float radius = dp(18);
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(tvCard());
+        normal.setCornerRadius(radius);
+        GradientDrawable playing = new GradientDrawable();
+        playing.setColor(tvCard());
+        playing.setCornerRadius(radius);
+        playing.setStroke(dp(3), t.accent);
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(tvCardFocus());
+        focused.setCornerRadius(radius);
+        focused.setStroke(dp(5), t.fg);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_selected}, focused);
+        states.addState(new int[]{android.R.attr.state_activated}, playing);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
+    private FrameLayout newTile() {
+        FrameLayout tile = new FrameLayout(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(8), dp(12), dp(8), dp(6));
+        ImageView art = new ImageView(this);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setContentDescription(null);
+        box.addView(art, new LinearLayout.LayoutParams(dp(80), dp(80)));
+        TextView title = new TextView(this);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = dp(8);
+        box.addView(title, titleLp);
+        TextView meta = new TextView(this);
+        meta.setTextSize(14);
+        meta.setSingleLine(true);
+        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        meta.setGravity(Gravity.CENTER);
+        box.addView(meta, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tile.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageView star = new ImageView(this);
+        FrameLayout.LayoutParams starLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP | Gravity.END);
+        starLp.setMargins(0, dp(8), dp(8), 0);
+        tile.addView(star, starLp);
+        tile.setFocusable(false);
+        return tile;
+    }
+
+    private TileRow newTileRow() {
+        TileRow row = new TileRow(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, 0, 0, dp(TILE_GAP));
+        row.setLayoutParams(new AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tileRowHeight()));
+        for (int k = 0; k < this.tvColumns; k++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(TILE_H), 1f);
+            lp.setMarginStart(k == 0 ? 0 : dp(TILE_GAP + 4));
+            row.addView(newTile(), lp);
+        }
+        return row;
+    }
+
+    View tvRowView(int position, View convertView) {
+        TvGrid.Row r = this.grid.row(position);
+        Theme t = tvTheme();
+        if (r.isHeader()) {
+            TextView h = convertView instanceof TextView ? (TextView) convertView : new TextView(this);
+            h.setText(((String) this.rows.get(r.header)).toUpperCase(Locale.GERMANY));
+            h.setTextColor(t.accent);
+            h.setTextSize(18);
+            h.setLetterSpacing(0.08f);
+            h.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            h.setPadding(dp(4), dp(6), 0, dp(10));
+            h.setFocusable(false);
+            h.setClickable(false);
+            return h;
+        }
+        TileRow row = convertView instanceof TileRow && ((TileRow) convertView).getChildCount() == this.tvColumns
+                ? (TileRow) convertView : newTileRow();
+        boolean focused = this.list.hasFocus();
+        for (int k = 0; k < this.tvColumns; k++) {
+            FrameLayout tile = (FrameLayout) row.getChildAt(k);
+            if (k < r.count) {
+                tile.setVisibility(View.VISIBLE);
+                bindTile(tile, r.start + k, focused);
+            } else {
+                tile.setVisibility(View.INVISIBLE);
+                tile.setTag(null);
+                tile.setOnClickListener(null);
+                tile.setOnLongClickListener(null);
+                tile.setClickable(false);
+            }
+        }
+        return row;
+    }
+
+    private void bindTile(FrameLayout tile, final int index, boolean focused) {
+        Object obj = this.rows.get(index);
+        Theme t = tvTheme();
+        LinearLayout box = (LinearLayout) tile.getChildAt(0);
+        ImageView art = (ImageView) box.getChildAt(0);
+        TextView title = (TextView) box.getChildAt(1);
+        TextView meta = (TextView) box.getChildAt(2);
+        ImageView star = (ImageView) tile.getChildAt(1);
+        boolean playing = false;
+        boolean flag = false;
+        boolean favorite = false;
+        LinearLayout.LayoutParams artLp = (LinearLayout.LayoutParams) art.getLayoutParams();
+        if (obj instanceof Station) {
+            Station station = (Station) obj;
+            playing = PlayerService.current != null && station.id != null
+                    && station.id.equals(PlayerService.current.id);
+            favorite = this.favorites.has(station.id);
+            title.setText(station.name);
+            meta.setText(station.country == null || station.country.isEmpty() ? station.meta() : station.country);
+            ArtLoader.bind(art, station.favicon, station.name, t);
+            tile.setOnLongClickListener(v -> { toggleFavorite(station); return true; });
+        } else if (obj instanceof NamedCount) {
+            NamedCount named = (NamedCount) obj;
+            flag = categoryTab().equals("countries") && named.code.length() == 2;
+            title.setText(named.name);
+            meta.setText(named.count + " Sender");
+            ArtLoader.bind(art, flag ? "https://flagcdn.com/160x120/" + named.code.toLowerCase() + ".png" : "",
+                    named.name, t);
+            tile.setOnLongClickListener(null);
+        }
+        artLp.height = dp(flag ? 60 : 80);
+        artLp.topMargin = flag ? dp(10) : 0;
+        art.setLayoutParams(artLp);
+        art.setScaleType(flag ? ImageView.ScaleType.FIT_XY : ImageView.ScaleType.CENTER_CROP);
+        roundClip(art, dp(flag ? 8 : 14));
+        title.setTextColor(playing ? t.accent : t.fg);
+        meta.setTextColor(tvMeta());
+        star.setImageResource(R.drawable.ic_star);
+        star.setColorFilter(t.accent);
+        star.setVisibility(favorite ? View.VISIBLE : View.GONE);
+        tile.setBackground(tvTileDrawable());
+        tile.setActivated(playing);
+        tile.setSelected(focused && index == this.tvCursor);
+        tile.setTag(index);
+        tile.setOnClickListener(v -> {
+            setCursor(index, true);
+            activateRow(index);
+        });
+        tile.setFocusable(false);
     }
 
     private void paintTab(TextView tab, boolean selected) {
@@ -1320,14 +1707,14 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void paintRailTab(TextView tab, boolean selected) {
-        int fill = selected ? this.theme.surface : Color.TRANSPARENT;
-        tab.setBackground(focusableRound(fill, brighten(this.theme.surface, 0.25f),
-                this.theme.accent, this.density * 12f, 3));
+        int fill = selected ? blend(tvRail(), this.theme.accent, 0.20f) : Color.TRANSPARENT;
+        tab.setBackground(focusableRound(fill, tvCardFocus(), this.theme.fg, dp(14), 3));
         tab.setTextColor(selected ? this.theme.accent : this.theme.fg);
+        tab.setTypeface(Typeface.SANS_SERIF, selected ? Typeface.BOLD : Typeface.NORMAL);
         GradientDrawable bar = new GradientDrawable();
         bar.setColor(selected ? this.theme.accent : Color.TRANSPARENT);
-        int w = dp(3);
-        int h = dp(22);
+        int w = dp(4);
+        int h = dp(26);
         bar.setSize(w, h);
         bar.setBounds(0, 0, w, h);
         tab.setCompoundDrawablesRelative(bar, null, null, null);
@@ -1553,8 +1940,10 @@ public class MainActivity extends ComponentActivity {
         Station station = PlayerService.current;
         int i = android.R.drawable.ic_media_play;
         if (station == null) {
-            this.nowTitle.setText("Kein Sender");
-            this.nowMeta.setText("Wähle einen Sender zum Hören");
+            // TV: der zuletzt gehörte Sender steht im Mini-Player, Play startet ihn.
+            Station last = this.television ? Prefs.last(this) : null;
+            this.nowTitle.setText(last != null ? last.name : "Kein Sender");
+            this.nowMeta.setText(last != null ? "Zuletzt gehört · Play startet ihn" : "Wähle einen Sender zum Hören");
             this.play.setImageResource(android.R.drawable.ic_media_play);
             this.play.setContentDescription("Wiedergabe starten");
             ImageView imageView = this.nowArt;
@@ -1562,9 +1951,10 @@ public class MainActivity extends ComponentActivity {
             if (theme == null) {
                 theme = Theme.current(this);
             }
-            ArtLoader.bind(imageView, "", "R", theme);
+            if (last != null) ArtLoader.bind(imageView, last.favicon, last.name, theme);
+            else ArtLoader.bind(imageView, "", "R", theme);
             roundClip(this.nowArt);
-            this.nowMeta.setTextColor(this.theme != null ? this.theme.muted : getColor(R.color.muted));
+            this.nowMeta.setTextColor(mutedColor());
             updateDiscoverHeader();
             return;
         }
@@ -1596,7 +1986,7 @@ public class MainActivity extends ComponentActivity {
         roundClip(this.nowArt);
         boolean trackShown = !PlayerService.buffering && !TrackTitle.clean(PlayerService.trackTitle).isEmpty();
         this.nowMeta.setTextColor(trackShown && this.theme != null ? this.theme.accent
-                : (this.theme != null ? this.theme.muted : getColor(R.color.muted)));
+                : (mutedColor()));
         updateDiscoverHeader();
     }
 
@@ -1608,7 +1998,7 @@ public class MainActivity extends ComponentActivity {
 
         @Override
         public int getViewTypeCount() {
-            return 2;
+            return 3;
         }
 
         private RowAdapter() {
@@ -1618,25 +2008,35 @@ public class MainActivity extends ComponentActivity {
         public boolean areAllItemsEnabled() { return false; }
 
         @Override
-        public boolean isEnabled(int position) { return !(getItem(position) instanceof String); }
+        public boolean isEnabled(int position) {
+            // TV: der Fokus liegt im Raster (tvCursor). Die Zeilen müssen trotzdem „auswählbar“ sein,
+            // sonst ignoriert die ListView setSelectionFromTop() außerhalb des Touch-Modus (= am TV).
+            return MainActivity.this.television || !(getItem(position) instanceof String);
+        }
 
         @Override
         public int getCount() {
+            if (MainActivity.this.television) {
+                return MainActivity.this.grid == null ? 0 : MainActivity.this.grid.rowCount();
+            }
             return MainActivity.this.rows.size();
         }
 
         @Override
         public Object getItem(int i) {
+            if (MainActivity.this.television) return MainActivity.this.grid.row(i);
             return MainActivity.this.rows.get(i);
         }
 
         @Override
         public int getItemViewType(int i) {
+            if (MainActivity.this.television) return MainActivity.this.grid.row(i).isHeader() ? 1 : 2;
             return MainActivity.this.rows.get(i) instanceof String ? 1 : 0;
         }
 
         @Override
         public View getView(int i, View view, ViewGroup viewGroup) {
+            if (MainActivity.this.television) return MainActivity.this.tvRowView(i, view);
             String str;
             Object obj = MainActivity.this.rows.get(i);
             if (obj instanceof String) {
