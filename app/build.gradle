@@ -19,7 +19,7 @@ android {
         applicationId "fm.welle.radio"
         minSdk 26
         targetSdk 36
-        versionCode 35
+        versionCode 36
         versionName "4.9"
         manifestPlaceholders = [sentryDsn: sentryDsn]
     }

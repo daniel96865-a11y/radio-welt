@@ -1,10 +1,17 @@
-## Radio Welt 4.9 (Beta, Fernseher)
+## Radio Welt 4.9
 
 - Fernseher: ganz neues, aufgeräumtes Layout. Große Senderkacheln mit Logo und gut lesbarer Schrift, gleich groß, über die ganze Breite, klarer weißer Fokusrand. Echtes Schwarz mit kräftigen Farben.
 - Fernseher: Genre-Block, Weiterhören-Karte und Hilfezeile sind weg, dafür ist mehr Platz für Sender.
-- Fernseher: Die Suche ist jetzt mit der Fernbedienung erreichbar (Pfeil hoch aus der obersten Senderzeile).
+- Fernseher: Die Suche ist mit der Fernbedienung erreichbar (Pfeil hoch aus der obersten Senderzeile).
 - Fernseher: Play/Pause ist groß im Mini-Player sichtbar und mit den Pfeiltasten erreichbar (Pfeil rechts am Zeilenende, Pfeil runter ganz unten). Ist nichts aktiv, startet Play den zuletzt gehörten Sender. Auch der große Player zeigt Play/Pause ohne Scrollen.
-- Enthält alle Änderungen der Beta 4.8.
+- Für Android 15 und 16 angepasst: Inhalte liegen nicht mehr unter Statusleiste, Navigationsleiste oder Tastatur
+- Zurück-Taste und -Geste für Android 16 („Predictive Back“) umgebaut
+- Player-Bibliothek Media3 auf 1.11.1 aktualisiert, Wiedergabe-Dienst mit korrektem Typ „Medienwiedergabe“
+- Benachrichtigungs-Erlaubnis wird erst beim ersten Abspielen gefragt, nicht mehr beim App-Start; auf dem Fernseher nie
+- Kleinere, optimierte APK (R8-Verkleinerung)
+- App-Name und Benachrichtigung heißen jetzt „Radio Welt“ statt „Radio Welt 2.0“
+- App-Daten werden nicht mehr in Cloud-Backups oder beim Gerätewechsel kopiert
+- Gleicher Signaturschlüssel wie 4.7: installiert sich direkt über 4.7, Favoriten und Verlauf bleiben erhalten
 
 ## Radio Welt 4.8 (Beta)
 
