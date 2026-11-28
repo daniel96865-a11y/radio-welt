@@ -1,7 +1,7 @@
 {
-  "versionCode": 32,
-  "versionName": "4.7",
+  "versionCode": 36,
+  "versionName": "4.9",
   "title": "Update verfügbar",
-  "message": "Radio Welt 4.7. Neuer Signaturschlüssel: 4.6 vorher deinstallieren, Favoriten und Verlauf gehen verloren. Neu: anonyme Absturzberichte.",
-  "url": "https://github.com/daniel96865-a11y/radio-welt/releases/download/v4.7/RadioWelt-latest.apk"
+  "message": "Radio Welt 4.9. Fernseher: große Senderkacheln, Suche und Play/Pause mit der Fernbedienung. Enthält die Anpassungen für Android 16. Gleicher Signaturschlüssel wie 4.7, Favoriten und Verlauf bleiben erhalten.",
+  "url": "https://github.com/daniel96865-a11y/radio-welt/releases/download/v4.9/RadioWelt-latest.apk"
 }
